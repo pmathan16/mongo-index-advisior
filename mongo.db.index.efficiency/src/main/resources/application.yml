@@ -1,0 +1,26 @@
+spring:
+  application:
+    name: mongo.db.index.efficiency
+  profiles:
+    active: development
+  # Disable default MongoClient (localhost:27017) - we use on-demand connections to Atlas
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.mongo.MongoAutoConfiguration
+  data:
+    paperflite:
+      mongodb:
+        database: paperflite
+        uri: mongodb+srv://paperflite_user:682ODw8RBJqJ80v2@paperflite-development.eqk2e.mongodb.net/paperflite?retryWrites=true&w=majority&readPreference=secondaryPreferred&maxStalenessSeconds=120
+    cleverstory:
+      mongodb:
+        database: cleverstory
+        uri: mongodb+srv://paperflite_user:682ODw8RBJqJ80v2@paperflite-development.eqk2e.mongodb.net/cleverstory?retryWrites=true&w=majority&readPreference=secondaryPreferred&maxStalenessSeconds=120
+    administration:
+      mongodb:
+        database: administration
+        uri: mongodb+srv://paperflite_user:682ODw8RBJqJ80v2@paperflite-development.eqk2e.mongodb.net/administration?retryWrites=true&w=majority&readPreference=secondaryPreferred&maxStalenessSeconds=120
+
+app:
+  advisor:
+    red-alert-size-mb: 64

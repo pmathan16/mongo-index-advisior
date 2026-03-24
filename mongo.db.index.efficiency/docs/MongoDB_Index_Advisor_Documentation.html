@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>MongoDB Index Advisor & Auto-Corrector - Project Documentation</title>
+	<style>
+		body { font-family: Calibri, Arial, sans-serif; font-size: 11pt; line-height: 1.5; max-width: 800px; margin: 40px auto; padding: 0 20px; }
+		h1 { font-size: 22pt; color: #1a365d; border-bottom: 2px solid #2b6cb0; padding-bottom: 8px; }
+		h2 { font-size: 16pt; color: #2c5282; margin-top: 28px; }
+		h3 { font-size: 13pt; color: #2b6cb0; margin-top: 18px; }
+		table { border-collapse: collapse; width: 100%; margin: 16px 0; }
+		th, td { border: 1px solid #cbd5e0; padding: 8px 12px; text-align: left; }
+		th { background: #edf2f7; font-weight: bold; }
+		pre, code { background: #f7fafc; border: 1px solid #e2e8f0; padding: 2px 6px; font-family: Consolas, monospace; font-size: 10pt; }
+		pre { padding: 12px; overflow-x: auto; }
+		ul, ol { margin: 8px 0; padding-left: 24px; }
+		li { margin: 4px 0; }
+		.toc { background: #f0f4f8; padding: 16px; margin: 20px 0; border-radius: 4px; }
+		.toc ul { list-style: none; padding-left: 0; }
+		.toc li { margin: 6px 0; }
+		.toc a { color: #2b6cb0; text-decoration: none; }
+		.toc a:hover { text-decoration: underline; }
+		.note { background: #ebf8ff; border-left: 4px solid #3182ce; padding: 12px; margin: 16px 0; }
+		.page-break { page-break-before: always; }
+	</style>
+</head>
+<body>
+
+<h1>MongoDB Index Advisor & Auto-Corrector</h1>
+<p><strong>Project Documentation</strong></p>
+<p>Paperflite SkillForge – March 2025</p>
+
+<div class="toc">
+	<h2>Table of Contents</h2>
+	<ul>
+		<li>1. <a href="#overview">Overview</a></li>
+		<li>2. <a href="#features">Features</a></li>
+		<li>3. <a href="#architecture">Architecture</a></li>
+		<li>4. <a href="#how-it-works">How It Works</a></li>
+		<li>5. <a href="#setup">Setup & Running</a></li>
+		<li>6. <a href="#usage">Usage Guide</a></li>
+		<li>7. <a href="#api">API Reference</a></li>
+		<li>8. <a href="#project-structure">Project Structure</a></li>
+		<li>9. <a href="#technical-details">Technical Details</a></li>
+	</ul>
+</div>
+
+<h2 id="overview">1. Overview</h2>
+<p>
+	The MongoDB Index Advisor & Auto-Corrector is an internal tool designed to help engineering teams move from manual query tuning to an automated, intelligent indexing strategy. It analyzes query criteria, inspects existing indexes, and recommends optimal indexing actions following MongoDB best practices.
+</p>
+<p>
+	The solution is built as a Spring Boot Java application with a built-in web UI. It connects to multiple MongoDB databases (paperflite, cleverstory, administration) and provides real-time analysis when a developer inputs collection details and query criteria.
+</p>
+
+<h2 id="features">2. Features</h2>
+<table>
+	<thead>
+		<tr><th>Feature</th><th>Description</th></tr>
+	</thead>
+	<tbody>
+		<tr><td>Multi-source MongoDB</td><td>Supports paperflite, cleverstory, and administration databases with configurable connection URIs.</td></tr>
+		<tr><td>Criteria Parser</td><td>Parses Spring Data <code>Criteria.where(...)</code> snippets and JSON query definitions.</td></tr>
+		<tr><td>ESR Rule Engine</td><td>Recommendations follow Equality → Sort → Range ordering as per MongoDB best practices.</td></tr>
+		<tr><td>Three Recommendation Actions</td><td>NO_ACTION, EDIT_EXISTING, or CREATE_NEW based on existing indexes.</td></tr>
+		<tr><td>Prefix Overlap Detection</td><td>Identifies when a new compound index makes an existing shorter index redundant.</td></tr>
+		<tr><td>Red Alerts</td><td>Flags indexes with zero usage or excessive memory consumption.</td></tr>
+		<tr><td>Cost-Benefit Analysis</td><td>Provides a summary of read benefit vs write overhead.</td></tr>
+		<tr><td>createIndex Commands</td><td>Generates ready-to-run commands with <code>background: true</code> for safe creation.</td></tr>
+	</tbody>
+</table>
+
+<h2 id="architecture">3. Architecture</h2>
+<p>The application follows a standard Spring Boot layered architecture:</p>
+<ul>
+	<li><strong>Controller Layer</strong> – Serves the web page and REST API endpoints.</li>
+	<li><strong>Service Layer</strong> – Contains the core business logic (parser, advisor, metadata).</li>
+	<li><strong>Model Layer</strong> – Request/response DTOs and domain enums.</li>
+	<li><strong>Configuration</strong> – Multi-database MongoDB connection settings.</li>
+</ul>
+<p>Data flow:</p>
+<pre>User Input (UI) → REST API → Criteria Parser → Query Shape
+                                    ↓
+MongoDB (existing indexes) ← Mongo Metadata Service
+                                    ↓
+Index Advisor Service → Recommendation + Red Alerts + Cost-Benefit
+                                    ↓
+REST API Response → UI Display</pre>
+
+<h2 id="how-it-works">4. How It Works</h2>
+
+<h3>Step 1: Criteria Parsing</h3>
+<p>The <code>CriteriaParserService</code> extracts query fields from the user's input:</p>
+<ul>
+	<li><strong>Equality fields</strong> – Fields used with <code>is()</code> or exact match in JSON.</li>
+	<li><strong>Sort fields</strong> – Fields used in sort criteria (e.g., <code>{"createdAt": -1}</code> or <code>Sort.Order.desc("createdAt")</code>).</li>
+	<li><strong>Range fields</strong> – Fields used with <code>$gt</code>, <code>$gte</code>, <code>$lt</code>, <code>$lte</code>, etc.</li>
+</ul>
+
+<h3>Step 2: ESR Index Recommendation</h3>
+<p>The advisor builds a recommended index by ordering fields as:</p>
+<ol>
+	<li>All equality fields first</li>
+	<li>All sort fields (preserving asc/desc direction)</li>
+	<li>All range fields last</li>
+</ol>
+
+<h3>Step 3: Comparison with Existing Indexes</h3>
+<p>The <code>IndexAdvisorService</code> fetches existing indexes from MongoDB and:</p>
+<ul>
+	<li><strong>NO_ACTION</strong> – An existing index already covers the full recommended index.</li>
+	<li><strong>EDIT_EXISTING</strong> – A prefix of the recommended index exists; suggest extending it.</li>
+	<li><strong>CREATE_NEW</strong> – No suitable index exists; suggest creating a new one.</li>
+</ul>
+
+<h3>Step 4: Red Alerts & Redundancy</h3>
+<p>The system flags:</p>
+<ul>
+	<li>Indexes with zero recorded usage</li>
+	<li>Indexes exceeding the configured size threshold (default 64 MB)</li>
+	<li>Prefix indexes that become redundant if the new index is created</li>
+</ul>
+
+<h2 id="setup">5. Setup & Running</h2>
+
+<h3>Prerequisites</h3>
+<ul>
+	<li>Java 21 (or later)</li>
+	<li>Network access to MongoDB Atlas (for the configured URIs)</li>
+</ul>
+
+<h3>Run the Application</h3>
+<pre>./gradlew bootRun</pre>
+<p>Then open a browser and navigate to:</p>
+<pre>http://localhost:8080</pre>
+
+<h3>Run Tests</h3>
+<pre>./gradlew test</pre>
+
+<h3>Configuration</h3>
+<p>MongoDB connection details are in <code>src/main/resources/application.yml</code>. The following data sources are preconfigured:</p>
+<ul>
+	<li>paperflite</li>
+	<li>cleverstory</li>
+	<li>administration</li>
+</ul>
+<p>Each uses a MongoDB Atlas URI with read preference <code>secondaryPreferred</code> and <code>maxStalenessSeconds=120</code>.</p>
+
+<div class="note"><strong>Security Note:</strong> Before sharing or committing this project, consider moving sensitive credentials to environment variables or a local-only config file.</div>
+
+<h2 id="usage">6. Usage Guide</h2>
+
+<h3>Using the Web UI</h3>
+<ol>
+	<li>Select a <strong>Data Source</strong> (paperflite, cleverstory, or administration).</li>
+	<li>Select a <strong>Collection Name</strong> from the dropdown (or click Refresh to reload).</li>
+	<li>Paste or type your <strong>Query Criteria</strong> (see examples below).</li>
+	<li>Optionally add <strong>Sort Criteria</strong> and <strong>Range Criteria</strong>.</li>
+	<li>Select the <strong>Expected Frequency</strong> (High, Medium, or Low) for the query.</li>
+	<li>Click <strong>Generate Optimal Indexing Strategy</strong>.</li>
+</ol>
+
+<h3>Query Criteria Examples</h3>
+<p><strong>Spring Data style:</strong></p>
+<pre>Criteria.where("account.$id").is(new ObjectId(assetEntity.getAccount().getId()))
+    .and("asset").is(new ObjectId(assetEntity.getId()))</pre>
+
+<p><strong>JSON style:</strong></p>
+<pre>{"tenantId": "abc123", "status": "active"}</pre>
+
+<h3>Sort Criteria Examples</h3>
+<pre>{"createdAt": -1}</pre>
+<pre>Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("name"))</pre>
+
+<h3>Range Criteria Examples</h3>
+<pre>createdAt, lastViewedAt</pre>
+<pre>{"createdAt": {"$gte": "2025-01-01"}}</pre>
+
+<h2 id="api">7. API Reference</h2>
+
+<table>
+	<thead>
+		<tr><th>Method</th><th>Endpoint</th><th>Description</th></tr>
+	</thead>
+	<tbody>
+		<tr><td>GET</td><td><code>/api/index-advisor/sources</code></td><td>Returns list of available data source names.</td></tr>
+		<tr><td>GET</td><td><code>/api/index-advisor/{source}/collections</code></td><td>Returns list of collections for the given source.</td></tr>
+		<tr><td>POST</td><td><code>/api/index-advisor/analyze</code></td><td>Analyzes the request and returns recommendation.</td></tr>
+	</tbody>
+</table>
+
+<h3>Analysis Request Body</h3>
+<pre>{
+  "dataSource": "paperflite",
+  "collectionName": "assets",
+  "criteria": "Criteria.where(\"account.$id\").is(...)",
+  "sortCriteria": "{\"createdAt\": -1}",
+  "rangeCriteria": "updatedAt",
+  "expectedFrequency": "HIGH"
+}</pre>
+
+<h3>Analysis Response (Key Fields)</h3>
+<table>
+	<thead>
+		<tr><th>Field</th><th>Description</th></tr>
+	</thead>
+	<tbody>
+		<tr><td>action</td><td>NO_ACTION, EDIT_EXISTING, or CREATE_NEW</td></tr>
+		<tr><td>recommendedIndex</td><td>List of recommended index fields</td></tr>
+		<tr><td>recommendedCreateIndexCommand</td><td>Ready-to-run createIndex command</td></tr>
+		<tr><td>summary</td><td>Human-readable summary</td></tr>
+		<tr><td>costBenefitAnalysis</td><td>Read benefit vs write overhead notes</td></tr>
+		<tr><td>matchedIndexes</td><td>Existing indexes that already cover the query</td></tr>
+		<tr><td>redundantIndexes</td><td>Prefix indexes that could be retired</td></tr>
+		<tr><td>redAlerts</td><td>Unused or memory-heavy index warnings</td></tr>
+		<tr><td>existingIndexes</td><td>Full list of current collection indexes</td></tr>
+	</tbody>
+</table>
+
+<h2 id="project-structure">8. Project Structure</h2>
+
+<table>
+	<thead>
+		<tr><th>Path</th><th>Description</th></tr>
+	</thead>
+	<tbody>
+		<tr><td>src/main/java/.../controller/</td><td>PageController, IndexAdvisorController, ApiExceptionHandler</td></tr>
+		<tr><td>src/main/java/.../service/</td><td>CriteriaParserService, IndexAdvisorService, MongoMetadataService</td></tr>
+		<tr><td>src/main/java/.../model/</td><td>AnalysisRequest, IndexAdviceResult, QueryShape, IndexField, etc.</td></tr>
+		<tr><td>src/main/java/.../config/</td><td>MongoSourceRegistry, MongoSourceProperties</td></tr>
+		<tr><td>src/main/resources/templates/</td><td>index.html (main UI)</td></tr>
+		<tr><td>src/main/resources/static/</td><td>css/app.css, js/app.js</td></tr>
+		<tr><td>src/main/resources/application.yml</td><td>Application and MongoDB configuration</td></tr>
+		<tr><td>src/test/java/.../service/</td><td>CriteriaParserServiceTests, IndexAdvisorServiceTests</td></tr>
+	</tbody>
+</table>
+
+<h2 id="technical-details">9. Technical Details</h2>
+
+<h3>ESR Rule (Equality, Sort, Range)</h3>
+<p>MongoDB recommends ordering compound index keys as:</p>
+<ol>
+	<li><strong>Equality</strong> – Fields with exact match first</li>
+	<li><strong>Sort</strong> – Fields used in sort()</li>
+	<li><strong>Range</strong> – Fields with comparison operators ($gt, $lt, etc.)</li>
+</ol>
+<p>This ordering allows the query planner to use the index efficiently for both filtering and sorting.</p>
+
+<h3>Prefix Overlap</h3>
+<p>If you create an index on <code>{a: 1, b: 1, c: 1}</code>, an existing index on <code>{a: 1, b: 1}</code> becomes redundant because the new index can serve any query that the shorter one could. The tool detects such overlaps and suggests retiring the redundant index.</p>
+
+<h3>Background Index Creation</h3>
+<p>All generated <code>createIndex</code> commands include <code>{ background: true }</code> so index builds do not block write operations on the collection.</p>
+
+<h3>Technologies Used</h3>
+<ul>
+	<li>Spring Boot 4.x</li>
+	<li>Spring Data MongoDB</li>
+	<li>Thymeleaf (templating)</li>
+	<li>MongoDB Java Driver</li>
+	<li>Java 21</li>
+</ul>
+
+<hr>
+<p style="margin-top: 32px; color: #718096; font-size: 10pt;">MongoDB Index Advisor & Auto-Corrector – Paperflite SkillForge Project Documentation</p>
+
+</body>
+</html>
